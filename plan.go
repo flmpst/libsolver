@@ -228,27 +228,41 @@ func topoSortTransaction(pkgs []Package, activeAsgn map[string]bool) []Package {
 	sort.Ints(queue)
 
 	result := make([]Package, 0, len(pkgs))
-	for len(queue) > 0 {
+	visited := make([]bool, len(pkgs))
+	for len(result) < len(pkgs) {
+		if len(queue) == 0 {
+			// Break a local dependency cycle (e.g. dbus <-> systemd-libs) by picking the unvisited node
+			// with minimum remaining in-degree, then resume Kahn's topological sort for all downstream layers.
+			best := -1
+			for i := range pkgs {
+				if visited[i] {
+					continue
+				}
+				if best == -1 || inDeg[i] < inDeg[best] || (inDeg[i] == inDeg[best] && pkgs[i].Name < pkgs[best].Name) {
+					best = i
+				}
+			}
+			if best == -1 {
+				break
+			}
+			queue = append(queue, best)
+		}
 		u := queue[0]
 		queue = queue[1:]
+		if visited[u] {
+			continue
+		}
+		visited[u] = true
 		result = append(result, pkgs[u])
 		nexts := make([]int, 0)
 		for _, v := range adj[u] {
 			inDeg[v]--
-			if inDeg[v] == 0 {
+			if inDeg[v] <= 0 && !visited[v] {
 				nexts = append(nexts, v)
 			}
 		}
 		sort.Ints(nexts)
 		queue = append(queue, nexts...)
-	}
-
-	if len(result) < len(pkgs) {
-		for i, p := range pkgs {
-			if inDeg[i] > 0 {
-				result = append(result, p)
-			}
-		}
 	}
 	return result
 }
