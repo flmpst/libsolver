@@ -47,7 +47,7 @@ func (b *CNFBuilder) InitPool(remote, local []Package, req Request) {
 	}
 
 	seen := make(map[string]bool)
-	all := append(append([]Package{}, remote...), local...)
+	all := append(append([]Package{}, local...), remote...)
 
 	uniqueProviderMap := make(map[string]map[int]struct{})
 	localSet := make(map[string]bool)
@@ -248,7 +248,24 @@ func (b *CNFBuilder) BuildClauses(req Request, localDB []Package) {
 		}
 
 		if forceKeep {
-			b.solver.AddClause([]int{lid})
+			if pkg.Pinned {
+				b.solver.AddClause([]int{lid})
+			} else {
+				// Pin the entity (allow implicit upgrade to a newer version of the same entity if required by a new target,
+				// while still preventing silent removal of installed packages).
+				var entityVersions []int
+				for _, candID := range b.providerIndex[pkg.Name] {
+					cp := b.idToPkg[candID]
+					if cp.Name == pkg.Name && cp.Architecture == pkg.Architecture && CompareEVR(cp.Version, pkg.Version) >= 0 {
+						entityVersions = append(entityVersions, candID)
+					}
+				}
+				if len(entityVersions) > 0 {
+					b.solver.AddClause(entityVersions)
+				} else {
+					b.solver.AddClause([]int{lid})
+				}
+			}
 		}
 	}
 

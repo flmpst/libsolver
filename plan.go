@@ -17,12 +17,24 @@ func (b *CNFBuilder) BuildTransactionPlan(localDB []Package, model []int, req Re
 	targetMap := make(map[string]Package)
 	activeAsgnMap := make(map[string]bool)
 
+	// BFS reachability starting strictly from user-requested targets and already-installed local entities.
+	// Prevents disconnected remote dependency cycles (e.g. dbus <-> systemd-libs) from leaking into unrelated installs.
+	reachable := make(map[int]bool)
+	var queue []int
 	for _, v := range model {
 		pkg := b.idToPkg[v]
 		ek := EntityKey(pkg)
-		isTarget := b.targetActionMap[ek] != "" || b.targetActionMap[pkg.Name] != ""
-		if !isTarget {
+		isSeed := b.localPkgIDs[v] || b.targetActionMap[ek] != "" || b.targetActionMap[pkg.Name] != ""
+		if !isSeed {
+			if _, hadLocal := localMap[ek]; hadLocal {
+				isSeed = true
+			}
+		}
+		if !isSeed {
 			for _, t := range req.Targets {
+				if t.Action == ActionRemove {
+					continue
+				}
 				tName, tArch := t.Name, ""
 				for i, c := range t.Name {
 					if c == ':' {
@@ -31,36 +43,46 @@ func (b *CNFBuilder) BuildTransactionPlan(localDB []Package, model []int, req Re
 					}
 				}
 				if (pkg.Name == tName && (tArch == "" || pkg.Architecture == tArch)) || pkg.Provides[tName] != nil {
-					isTarget = true
+					isSeed = true
 					break
 				}
 			}
 		}
-		isLocal := b.localPkgIDs[v]
-		isDep := false
-		for _, other := range model {
-			if other == v {
-				continue
-			}
-			otherPkg := b.idToPkg[other]
-			for _, depGroup := range otherPkg.Dependencies {
-				for _, dep := range depGroup.Alternatives {
-					for _, depID := range b.providerIndex[dep.Name] {
-						if depID == v && SatisfiesDependency(pkg, dep.Name, dep.Constraint) {
-							arch := pkg.Architecture
-							if arch == "noarch" || arch == "any" || pkg.MultiArch == MultiArchForeign || arch == otherPkg.Architecture {
-								isDep = true
-							}
-						}
+		if isSeed {
+			reachable[v] = true
+			queue = append(queue, v)
+		}
+	}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		curPkg := b.idToPkg[cur]
+		for _, depGroup := range curPkg.Dependencies {
+			for _, dep := range depGroup.Alternatives {
+				for _, depID := range b.providerIndex[dep.Name] {
+					if !modelSet[depID] || reachable[depID] {
+						continue
+					}
+					depPkg := b.idToPkg[depID]
+					arch := depPkg.Architecture
+					if (arch == "noarch" || arch == "any" || depPkg.MultiArch == MultiArchForeign || arch == curPkg.Architecture) &&
+						SatisfiesDependency(depPkg, dep.Name, dep.Constraint) {
+						reachable[depID] = true
+						queue = append(queue, depID)
 					}
 				}
 			}
 		}
-		if isTarget || isLocal || isDep {
-			targetPkgs = append(targetPkgs, pkg)
-			targetMap[ek] = pkg
-			activeAsgnMap[PkgKey(pkg)] = true
+	}
+	for _, v := range model {
+		if !reachable[v] {
+			continue
 		}
+		pkg := b.idToPkg[v]
+		ek := EntityKey(pkg)
+		targetPkgs = append(targetPkgs, pkg)
+		targetMap[ek] = pkg
+		activeAsgnMap[PkgKey(pkg)] = true
 	}
 
 	var plan []TransactionRecord
