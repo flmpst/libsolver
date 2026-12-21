@@ -14,7 +14,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"codeberg.org/flmp/libsolver"
+	"github.com/flmpst/libsolver"
 )
 
 func main() {}
