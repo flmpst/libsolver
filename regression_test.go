@@ -433,3 +433,26 @@ func TestR16_UnrelatedMissingDepDoesNotBlockInstall(t *testing.T) {
 	}
 	t.Log("PASS")
 }
+
+func TestR17_MultilibPackageCrossArchSONAMEDep(t *testing.T) {
+	out := runRegress(t, "R17: Multilib x86_64 package depending on explicit (i386) SONAME", InputData{
+		Request: Request{Targets: []Target{{Name: "gcc", Action: ActionInstall}}},
+		LocalDB: []Package{
+			{Name: "glibc", Version: "2.44", Architecture: "x86_64", MultiArch: MultiArchSame,
+				Provides: map[string][]string{"libc.so.6(x86_64)": {""}}},
+			{Name: "glibc", Version: "2.44", Architecture: "i386", MultiArch: MultiArchSame,
+				Provides: map[string][]string{"libc.so.6(i386)": {""}}},
+		},
+		RemoteRepo: []Package{
+			{Name: "gcc", Version: "16.2.0", Architecture: "x86_64",
+				Dependencies: []DependencyGroup{
+					{Alternatives: []Dependency{{Name: "libc.so.6(x86_64)"}}},
+					{Alternatives: []Dependency{{Name: "libc.so.6(i386)"}}},
+				}},
+		},
+	})
+	if out.Status != "SUCCESS" {
+		t.Fatalf("FAIL: expected SUCCESS, got %+v", out)
+	}
+	t.Log("PASS")
+}
