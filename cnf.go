@@ -427,7 +427,17 @@ func (b *CNFBuilder) BuildClauses(req Request, localDB []Package) {
 				// aborting the whole solve; only report a hard conflict if it is forced true.
 				if !b.solver.AddClause([]int{-id}) {
 					if b.conflictMsg == "" {
-						b.conflictMsg = fmt.Sprintf("%s %s 无法安装: 缺少必要依赖，且没有可用的替代方案", pkg.Name, pkg.Version)
+						var missing string
+						for i, dep := range depGroup.Alternatives {
+							if i > 0 {
+								missing += " | "
+							}
+							missing += dep.Name
+							if dep.Constraint != "" {
+								missing += " " + dep.Constraint
+							}
+						}
+						b.conflictMsg = fmt.Sprintf("%s(%s) %s 无法安装: 缺少必要依赖 [%s]，且没有可用的替代方案", pkg.Name, pkg.Architecture, pkg.Version, missing)
 					}
 				}
 				b.forcedFalseIDs[id] = true
