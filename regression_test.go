@@ -409,3 +409,27 @@ func TestR15_UnsatisfiedProviderConstraint(t *testing.T) {
 	}
 	t.Log("PASS")
 }
+
+func TestR16_UnrelatedMissingDepDoesNotBlockInstall(t *testing.T) {
+	out := runRegress(t, "R16: Unrelated missing dep does not block install", InputData{
+		Request: Request{Targets: []Target{{Name: "gcc", Action: ActionInstall}}},
+		LocalDB: []Package{
+			{Name: "gcc", Version: "16.2.0", Architecture: "x86_64"},
+			{Name: "broken", Version: "1.0", Architecture: "x86_64",
+				Dependencies: []DependencyGroup{
+					{Alternatives: []Dependency{{Name: "nonexistent-lib"}}},
+				}},
+		},
+		RemoteRepo: []Package{
+			{Name: "gcc", Version: "16.2.0", Architecture: "x86_64"},
+			{Name: "other-broken", Version: "2.0", Architecture: "x86_64",
+				Dependencies: []DependencyGroup{
+					{Alternatives: []Dependency{{Name: "missing-dep"}}},
+				}},
+		},
+	})
+	if out.Status != "SUCCESS" {
+		t.Fatalf("FAIL: expected SUCCESS, got %+v", out)
+	}
+	t.Log("PASS")
+}

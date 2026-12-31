@@ -417,15 +417,27 @@ func (b *CNFBuilder) BuildClauses(req Request, localDB []Package) {
 				}
 			}
 			if len(totalGroupSatisfiers) == 0 {
-				if b.conflictMsg == "" {
-					b.conflictMsg = fmt.Sprintf("%s %s 无法安装: 缺少必要依赖，且没有可用的替代方案", pkg.Name, pkg.Version)
+				// Ignore pre-existing unsatisfiable deps on already-installed packages that
+				// are not requested targets, so unrelated local DB entries do not poison
+				// the transaction (and are not falsely marked for removal).
+				if b.localPkgIDs[id] && !b.hasAnyTarget(pkg.Name, pkg.Architecture) {
+					continue
 				}
+				// For non-local candidates, forbid selecting this package instead of
+				// aborting the whole solve; only report a hard conflict if it is forced true.
+				if !b.solver.AddClause([]int{-id}) {
+					if b.conflictMsg == "" {
+						b.conflictMsg = fmt.Sprintf("%s %s 无法安装: 缺少必要依赖，且没有可用的替代方案", pkg.Name, pkg.Version)
+					}
+				}
+				b.forcedFalseIDs[id] = true
 				for _, dep := range depGroup.Alternatives {
 					b.unsatDeps = append(b.unsatDeps, UnsatDependency{
 						Package: pkg.Name, Version: pkg.Version,
 						DepName: dep.Name, Constraint: dep.Constraint,
 					})
 				}
+				break
 			} else {
 				suffCopy := make([]int, len(totalGroupSatisfiers))
 				copy(suffCopy, totalGroupSatisfiers)
