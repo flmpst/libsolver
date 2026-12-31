@@ -1,6 +1,9 @@
 package libsolver
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type CNFBuilder struct {
 	solver          *CDCLSolver
@@ -408,7 +411,8 @@ func (b *CNFBuilder) BuildClauses(req Request, localDB []Package) {
 				for _, depID := range b.providerIndex[dep.Name] {
 					depPkg := b.idToPkg[depID]
 					arch := depPkg.Architecture
-					if arch != "noarch" && arch != "any" && depPkg.MultiArch != MultiArchForeign && arch != pkg.Architecture {
+					explicitArchMatch := arch != "" && strings.HasSuffix(dep.Name, "("+arch+")")
+					if arch != "noarch" && arch != "any" && depPkg.MultiArch != MultiArchForeign && arch != pkg.Architecture && !explicitArchMatch {
 						continue
 					}
 					if SatisfiesDependency(depPkg, dep.Name, dep.Constraint) {
